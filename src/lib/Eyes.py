@@ -44,6 +44,8 @@ class Eyes:
 
         # Animation queue
         self.animation = []
+        # Which eye (0 = left, 1 = right) the next loading() sweep runs on.
+        self._loading_eye = 0
         self.frame = EyeBitmap.copy()
 
         # Initialize with closed eyes
@@ -91,14 +93,18 @@ class Eyes:
         if self.animation:
             self.frame = self.animation.pop(0)
 
+        # A frame is either one eye (width wide), mirrored onto both, or
+        # both eyes side by side (2 * width wide, e.g. loading()), drawn as-is.
+        mirrored = self.frame.shape[1] == self.width
+
         with canvas(self.device) as draw:
             self.device.contrast(self.contrast)
             for y in range(self.height):
-                for x in range(self.width):
+                for x in range(self.frame.shape[1]):
                     fill = int(self.frame[y][x])
-                    # draw both eyes side by side
                     draw.point((x, y), fill)
-                    draw.point((x + self.width, y), fill)
+                    if mirrored:
+                        draw.point((x + self.width, y), fill)
 
     def set_openness(self, target, steps=8):
         """Smoothly open/close eyes to target openness (0..1)."""
@@ -132,37 +138,48 @@ class Eyes:
             self.__generateFrame(self.openness, self.focusPoint)
 
     # Loading animation: a 2-pixel bar sliding left to right across the
-    # middle of each eye, wrapping around the edge on the last step. Each
-    # string is one step ("x" = lit), drawn LOADING_HEIGHT rows tall.
+    # middle of one eye, entering and leaving at the edges - left eye first,
+    # then right, then left again (the other eye stays dark).
+    # Each string is one step ("x" = lit), drawn LOADING_HEIGHT rows tall.
     LOADING_STEPS = (
         "x.......",
-        ".x......",
-        "..x.....",
-        "...x....",
-        "....x...",
-        ".....x..",
-        "......x.",
+        "xx......",
+        ".xx.....",
+        "..xx....",
+        "...xx...",
+        "....xx..",
+        ".....xx.",
+        "......xx",
         ".......x",
     )
     LOADING_Y = 3
     LOADING_HEIGHT = 2
 
-    def loading(self, cycles=1, hold=3, restore=True):
-        """Queue the loading animation. hold is render ticks per step:
-        8 steps x 3 = 24 frames, under MAX_ANIMATION_LENGTH, ~1.2s per
-        sweep at the awake 20Hz eyes rate."""
+    def loading(self, sweeps=1, hold=3, restore=True):
+        """Queue the loading animation, one eye's sweep at a time,
+        alternating eyes on each sweep (and across calls). To loop it,
+        call again with restore=False whenever the queue runs dry.
+
+        hold is render ticks per step: 9 steps x 3 = 27 frames per sweep,
+        under MAX_ANIMATION_LENGTH (a full left+right cycle wouldn't fit,
+        hence one sweep per call by default), ~1.35s per sweep at the awake
+        20Hz eyes rate.
+        """
         y = self.LOADING_Y
-        for _ in range(cycles):
+        for _ in range(sweeps):
+            offset = self._loading_eye * self.width
             for step in self.LOADING_STEPS:
-                frame = np.zeros((self.height, self.width), np.int8)
+                frame = np.zeros((self.height, self.width * 2), np.int8)
                 for x, pixel in enumerate(step[:self.width]):
                     if pixel == "x":
-                        frame[y:y + self.LOADING_HEIGHT, x] = 1
+                        frame[y:y + self.LOADING_HEIGHT, offset + x] = 1
                 for _ in range(hold):
                     if len(self.animation) < MAX_ANIMATION_LENGTH:
                         self.animation.append(frame)
+            self._loading_eye = 1 - self._loading_eye
 
         if restore:
+            self._loading_eye = 0
             self.__generateFrame(self.openness)
 
     def refresh(self):

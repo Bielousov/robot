@@ -219,7 +219,10 @@ class Mind:
 
             # Persist only the actual completed turn after the model responds.
             self.add_to_history('user', current_prompt)
-            self.add_to_history('robot', answer)
+            # 'assistant', not e.g. 'robot': the Modelfile's chat template
+            # only renders system/user/assistant turns and silently drops any
+            # other role, so the model would never see its own past replies.
+            self.add_to_history('assistant', answer)
 
             return answer
 

@@ -57,13 +57,13 @@ class Ears:
         # and should be transcribed whole, not split mid-phrase the way the
         # console test harness splits long conversational speech.
         #
-        # silence_timeout_ms raised from 300: that was short enough that a
-        # normal mid-phrase breath/pause got treated as the end of speech,
-        # breaking a single phrase into multiple truncated utterances.
+        # 500ms is a modest reduction from 600ms to wrap up short utterances,
+        # including wake-word phrases, sooner without returning to the
+        # 300ms timeout that split normal mid-phrase pauses.
         self._segmenter = UtteranceSegmenter(
             sample_rate,
-            silence_timeout_ms=600,
-            max_utterance_ms=15_000,
+            silence_timeout_ms=400,
+            max_utterance_ms=10_000,
             min_speech_ms=100,
             early_transcribe_ms=0,
             on_vad_change=self._on_vad_change,

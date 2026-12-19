@@ -48,6 +48,15 @@ def _verify_models_exist():
 
 class Robot:
     def __init__(self):
+        # 0. Eyes first, so they can show a loading animation while the
+        # models below load (Whisper/Ollama/Piper can take a while). The
+        # eyes thread keeps it looping until run() finishes starting up.
+        self.eyes = Eyes(orientation = -90)
+        self._is_loading = True
+        self._was_loading = False
+        self.threads = Threads()
+        self.eyes_thread = self.threads.start(1 / Env.BrainFrequencyGamma, self._eyes_handler)
+
         # 1. Load Brain model and Dictionary
         self.manager = ModelManager(Paths)
         self.model, self.scaler = self.manager.load()
@@ -87,9 +96,6 @@ class Robot:
             is_muted=self._is_own_voice_playing,
         )
 
-        # 3. Eyes setup
-        self.eyes = Eyes(orientation = -90)
-
         # 4. Voice Setup
         self.voice = Voice(
             debug=Env.Debug,
@@ -102,8 +108,7 @@ class Robot:
         # 5. Intent handler setup
         self.intent = IntentHandler(self)
 
-        # 6. Custom Threading Manager
-        self.threads = Threads()
+        # 6. Threads (self.threads/eyes_thread already started in step 0)
         self.brain_thread = None
         self.logic_thread = None
         self.freq_thread = None
@@ -156,6 +161,19 @@ class Robot:
             print(f"[Frequency Manager Error] {e}")
 
     def _eyes_handler(self):
+        if self._is_loading:
+            # Top the queue up whenever it runs dry so the dots keep looping.
+            if not self.eyes.animation:
+                self.eyes.loading(restore=False)
+            self.eyes.render()
+            return
+
+        if self._was_loading:
+            # Swap the (possibly mid-cycle) dots back for the regular eyes.
+            self._was_loading = False
+            self.eyes.animation.clear()
+            self.eyes.refresh()
+
         if self.state.is_thinking == True or self.state.is_speaking == True:
             self.eyes.set_openness(0.75, steps=4)
         else:
@@ -239,9 +257,8 @@ class Robot:
         # their intervals at runtime.
         self.brain_thread = self.threads.start(1 / Env.BrainFrequencyDelta, self._brain_tick)
 
-
-        # Start eyes thread
-        self.eyes_thread = self.threads.start(1 / Env.BrainFrequencyDelta, self._eyes_handler)
+        # The eyes thread is already running (started in __init__ for the
+        # loading animation) - _brain_frequency_manager takes over its rate.
 
         # Start a small manager that periodically enforces the desired
         # interval based on awake/sleep state.
@@ -249,7 +266,11 @@ class Robot:
 
         # Start the Ears background process
         self.ears.start_listening()
-        
+
+        # Done - the eyes thread swaps the loading dots for regular eyes.
+        self._was_loading = True
+        self._is_loading = False
+
         print("[System] All robot systems initialized")
     
     def stop(self):

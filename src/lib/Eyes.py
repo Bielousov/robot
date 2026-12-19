@@ -131,6 +131,35 @@ class Eyes:
             self.focusPoint[1] += dy
             self.__generateFrame(self.openness, self.focusPoint)
 
+    # Loading animation: three 2x2 dots across the middle of each eye, one
+    # of them blanked per step, cycling ".._" -> "_.." -> "._.".
+    LOADING_STEPS = ((1, 1, 0), (0, 1, 1), (1, 0, 1))
+    LOADING_DOT_X = (0, 3, 6)
+    LOADING_DOT_Y = 3
+    LOADING_DOT_SIZE = 2
+
+    def loading(self, cycles=1, hold=6, restore=True):
+        size = self.LOADING_DOT_SIZE
+        y = self.LOADING_DOT_Y
+        for _ in range(cycles):
+            for step in self.LOADING_STEPS:
+                frame = np.zeros((self.height, self.width), np.int8)
+                for lit, x in zip(step, self.LOADING_DOT_X):
+                    if lit:
+                        frame[y:y + size, x:x + size] = 1
+                for _ in range(hold):
+                    if len(self.animation) < MAX_ANIMATION_LENGTH:
+                        self.animation.append(frame)
+
+        if restore:
+            self.__generateFrame(self.openness)
+
+    def refresh(self):
+        """Queue the regular eye frame for the current openness/focus - e.g.
+        to replace the loading dots, which set_openness() alone won't do if
+        the openness isn't changing."""
+        self.__generateFrame(self.openness)
+
     def wonder(self, steps=10):
         """Random eye movement: move pupil smoothly to one random point."""
         # pick a single random target

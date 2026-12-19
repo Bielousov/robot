@@ -31,7 +31,7 @@ if [ -f "$ENV_FILE" ]; then
         | tr -d "'")
 fi
 
-HAILO_VERSION=${HAILO_VERSION:-"5.3.0"}
+HAILO_VERSION=${HAILO_VERSION}
 
 install_model() {
     local model_hef="$1"

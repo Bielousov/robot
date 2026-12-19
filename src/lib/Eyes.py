@@ -4,7 +4,7 @@ from luma.led_matrix.device import max7219
 from luma.core.interface.serial import spi, noop
 from time import sleep
 
-MAX_ANIMATION_LENGTH = 32
+MAX_ANIMATION_LENGTH = 48
 
 EyeBitmap = np.array([
     [0, 0, 1, 1, 1, 1, 0, 0],
@@ -169,21 +169,26 @@ class Eyes:
     )
     LOADING_Y = 3
     LOADING_HEIGHT = 2
+    # Blank steps after each sweep, while the bar "crosses" the physical gap
+    # between the two LED matrices on its way to the other eye.
+    LOADING_GAP_STEPS = 2
 
     def loading(self, sweeps=1, hold=3, restore=True):
         """Queue the loading animation, one eye's sweep at a time,
         alternating eyes on each sweep (and across calls). To loop it,
         call again with restore=False whenever the queue runs dry.
 
-        hold is render ticks per step: 9 steps x 3 = 27 frames per sweep,
-        under MAX_ANIMATION_LENGTH (a full left+right cycle wouldn't fit,
-        hence one sweep per call by default), ~1.35s per sweep at the awake
-        20Hz eyes rate.
+        hold is render ticks per step: (9 steps + 2 gap steps) x 3 = 33
+        frames per sweep, under MAX_ANIMATION_LENGTH (a full left+right
+        cycle wouldn't fit, hence one sweep per call by default), ~1.65s
+        per sweep at the awake 20Hz eyes rate.
         """
         y = self.LOADING_Y
+        blank = "." * self.width
+        steps = self.LOADING_STEPS + (blank,) * self.LOADING_GAP_STEPS
         for _ in range(sweeps):
             offset = self._loading_eye * self.width
-            for step in self.LOADING_STEPS:
+            for step in steps:
                 frame = np.zeros((self.height, self.width * 2), np.int8)
                 for x, pixel in enumerate(step[:self.width]):
                     if pixel == "x":

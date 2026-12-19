@@ -131,22 +131,33 @@ class Eyes:
             self.focusPoint[1] += dy
             self.__generateFrame(self.openness, self.focusPoint)
 
-    # Loading animation: three 2x2 dots across the middle of each eye, one
-    # of them blanked per step, cycling ".._" -> "_.." -> "._.".
-    LOADING_STEPS = ((1, 1, 0), (0, 1, 1), (1, 0, 1))
-    LOADING_DOT_X = (0, 3, 6)
-    LOADING_DOT_Y = 3
-    LOADING_DOT_SIZE = 2
+    # Loading animation: a 2-pixel bar sliding left to right across the
+    # middle of each eye, wrapping around the edge on the last step. Each
+    # string is one step ("x" = lit), drawn LOADING_HEIGHT rows tall.
+    LOADING_STEPS = (
+        "x.......",
+        ".x......",
+        "..x.....",
+        "...x....",
+        "....x...",
+        ".....x..",
+        "......x.",
+        ".......x",
+    )
+    LOADING_Y = 3
+    LOADING_HEIGHT = 2
 
-    def loading(self, cycles=1, hold=6, restore=True):
-        size = self.LOADING_DOT_SIZE
-        y = self.LOADING_DOT_Y
+    def loading(self, cycles=1, hold=3, restore=True):
+        """Queue the loading animation. hold is render ticks per step:
+        8 steps x 3 = 24 frames, under MAX_ANIMATION_LENGTH, ~1.2s per
+        sweep at the awake 20Hz eyes rate."""
+        y = self.LOADING_Y
         for _ in range(cycles):
             for step in self.LOADING_STEPS:
                 frame = np.zeros((self.height, self.width), np.int8)
-                for lit, x in zip(step, self.LOADING_DOT_X):
-                    if lit:
-                        frame[y:y + size, x:x + size] = 1
+                for x, pixel in enumerate(step[:self.width]):
+                    if pixel == "x":
+                        frame[y:y + self.LOADING_HEIGHT, x] = 1
                 for _ in range(hold):
                     if len(self.animation) < MAX_ANIMATION_LENGTH:
                         self.animation.append(frame)

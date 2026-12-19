@@ -2,9 +2,9 @@ import subprocess, sys
 from pathlib import Path
 
 # Anchor to project root (src)
-# __file__ is src/tests/brain/main.py
-# .parent.parent.parent is /home/pip/projects/robot/src/
-project_path = Path(__file__).parent.parent.parent.resolve()
+# __file__ is tests/piper/<script>.py - .parents[2] is the project root,
+# and its src/ holds `config`/`lib`.
+project_path = Path(__file__).resolve().parents[2] / "src"
 
 if str(project_path) not in sys.path:
     sys.path.insert(0, str(project_path))

@@ -4,8 +4,8 @@ import sys
 import time
 from pathlib import Path
 
-# Anchor to project root (src) so `config` and `lib` resolve like other tests.
-PROJECT_PATH = Path(__file__).parent.parent.parent.resolve()
+# Anchor to the project's src/ so `config` and `lib` resolve like other tests.
+PROJECT_PATH = Path(__file__).resolve().parents[2] / "src"
 if str(PROJECT_PATH) not in sys.path:
     sys.path.insert(0, str(PROJECT_PATH))
 

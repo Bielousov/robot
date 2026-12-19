@@ -7,7 +7,7 @@ from pathlib import Path
 import ollama
 from dotenv import load_dotenv
 
-project_path = Path(__file__).parent.parent.parent.resolve()
+project_path = Path(__file__).resolve().parents[2] / "src"
 if str(project_path) not in sys.path:
     sys.path.insert(0, str(project_path))
 

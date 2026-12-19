@@ -150,6 +150,19 @@ Manage it:
 
 After editing the unit file, copy it again and run `sudo systemctl daemon-reload`.
 
+### Hardware tests
+
+[tests/](tests/) holds standalone scripts for checking each subsystem on its own. Run them from the repo root with the venv active (and the robot service stopped, since mic/Hailo/SPI are exclusive):
+
+```bash
+  python tests/eyes/simple.py        # LED eyes: blinking / wandering
+  python tests/eyes/loading.py       # LED eyes: loading animation
+  python tests/mic/mic_level.py      # live microphone level meter
+  python tests/whisper/simple.py     # speech-to-text on the Hailo
+  python tests/piper/simple.py       # text-to-speech
+  python tests/ollama/hello-world.py # LLM round trip (see tests/ollama/README.md)
+```
+
 ## State
 
 ### Awake status

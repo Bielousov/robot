@@ -8,13 +8,13 @@ from dotenv import load_dotenv
 from hailo_platform import VDevice
 from hailo_platform.genai import LLM
 
-project_path = Path(__file__).parent.parent.parent.resolve()
+project_path = Path(__file__).resolve().parents[2] / "src"
 if str(project_path) not in sys.path:
     sys.path.insert(0, str(project_path))
 
 # -------- path / config --------
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env")
 
 MODEL_HEF = "Qwen2.5-1.5B-Instruct.hef"

@@ -8,7 +8,7 @@ script is just a console harness that wires mic I/O to it and prints
 diagnostics (dropped/skipped audio, latency).
 
 Usage:
-    python src/tests/whisper/simple.py
+    python tests/whisper/simple.py
 
 Env vars (all optional, see src/config.py for the same names used elsewhere;
 see lib/hailo/whisper.py for the full rationale behind each default):
@@ -32,8 +32,8 @@ import sys
 import time
 from pathlib import Path
 
-# Anchor to project root (src) so `config` and `lib` resolve like other tests.
-PROJECT_PATH = Path(__file__).parent.parent.parent.resolve()
+# Anchor to the project's src/ so `config` and `lib` resolve like other tests.
+PROJECT_PATH = Path(__file__).resolve().parents[2] / "src"
 if str(PROJECT_PATH) not in sys.path:
     sys.path.insert(0, str(PROJECT_PATH))
 

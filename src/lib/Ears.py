@@ -6,7 +6,8 @@ from typing import Callable, Optional
 
 # Use the existing Process architecture
 from .Threads import Threads
-from .hailo.whisper import UtteranceSegmenter, WhisperClient
+from .hailo.whisper import UtteranceSegmenter
+from .hailo.whisper_process import WhisperProcess
 
 LIB_PATH = Path(__file__).parent.resolve()
 HAILO_PATH = LIB_PATH / "hailo"
@@ -30,12 +31,14 @@ class Ears:
 
         self._debug = debug
 
-        # Hailo Whisper setup. WhisperClient shares the process-wide VDevice
-        # (lib/hailo/device.py) itself and also adds repetition-penalty,
-        # spectral-ratio and crest-factor hallucination/noise filtering this
-        # class didn't previously have - see lib/hailo/whisper.py.
+        # Hailo Whisper setup. WhisperClient (lib/hailo/whisper.py) adds
+        # repetition-penalty, spectral-ratio and crest-factor hallucination/
+        # noise filtering on top of Hailo's Speech2Text. It runs in its own
+        # child process (lib/hailo/whisper_process.py): HailoRT holds the GIL
+        # while loading the model and during inference, which in-process
+        # froze every other thread (eyes animation, this capture loop).
         print(f"[Ears] Loading Whisper model '{model_name}'...")
-        self._engine = WhisperClient(model_name, sample_rate=sample_rate)
+        self._engine = WhisperProcess(model_name, sample_rate=sample_rate)
         print(f"[Ears] Whisper model '{model_name}' is ready.")
 
         # Audio Config
@@ -214,20 +217,18 @@ class Ears:
         print(f"[Ears]: Started listening for '{self.wake_word}'...")
 
     def stop_listening(self):
-        """Stops threads and kills arecord.
+        """Stops threads, kills arecord and the Whisper process.
 
-        Deliberately not calling self._engine.stop() here: that would
-        release the Speech2Text handle, and explicitly releasing HailoRT
-        resources during process shutdown is known to throw (see
-        Mind.stop()'s comment for the same reasoning). This method runs in
-        that same process-exit path (main.py's shutdown sequence, and as an
-        atexit safety net), so leaving cleanup to the interpreter during
-        shutdown is silent and clean.
+        Stopping the Whisper process is safe here (unlike releasing HailoRT
+        handles in-process, which throws during shutdown - see Mind.stop()):
+        the child exits without releasing them, and process exit frees the
+        device.
         """
         self.__threads.stop()
         if self.__process_handle:
             self.__process_handle.terminate()
             self.__process_handle.wait()
             self.__process_handle = None
+        self._engine.stop()
 
         print("[Ears]: Stopped.")

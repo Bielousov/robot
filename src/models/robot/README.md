@@ -16,16 +16,19 @@ exactly what neural nets are good at (unlike the sharp classification
 boundary the first attempt needed).
 
 The surface isn't a simple ramp: `time_since_heard` shapes a **hump**, not a
-monotonic increase - confidence rises from `MIN_SILENCE_S` (don't cut off a
-conversation that just paused) to a peak around 15s, then fades back toward
-0 by 60s (the overheard context is stale by then). `eavesdropped_context`
+monotonic increase - confidence stays 0 until `MIN_SILENCE_S` (20s - a
+conversation can pause that long without being over), rises to a peak around
+40s, then fades back toward 0 by 120s (the overheard context is stale by
+then). Silence is measured from the last live VAD speech edge, and nothing
+fires while someone is mid-speech. `eavesdropped_context`
 acts as a **multiplier** on that whole hump: with little context, even the
 peak stays low - only a lucky roll fires; with a lot of context, confidence
-is already substantial well before the 15s peak, so it can fire earlier
+is already substantial well before the 40s peak, so it can fire earlier
 too. `time_of_day` is a second multiplier: confidence is significantly
 lower overnight (ramping down 21.5→24.0, back up 0.0→7.5) than during the
 day/evening (7.5-21.5, unaffected) - the robot shouldn't be as chatty at
-3am even with plenty of context and a quiet room. That confidence then
+3am even with plenty of context and a quiet room. `human_present` is a third
+multiplier: with no one around (0), confidence drops to ~5%. That confidence then
 feeds a coin flip (`confidence * random() > random()`) rather than firing
 automatically.
 
@@ -36,7 +39,7 @@ Two independent models live here, each with its own training data and script:
 | Model                                   | Purpose                                            | Training data                                 | Script                         |
 | --------------------------------------- | -------------------------------------------------- | --------------------------------------------- | ------------------------------ |
 | Robot Model (`classifier_model.pkg`)    | idle/sleep/wake/prompt/speak classification        | `training/data/classifier_training_data.json` | `training/classifier_train.py` |
-| Utterance Model (`utterance_model.pkg`) | `(eavesdropped_context, time_since_heard, time_of_day)` -> "free will" confidence | `training/data/utterance_training_data.json`  | `training/train_utterance.py`  |
+| Utterance Model (`utterance_model.pkg`) | `(eavesdropped_context, time_since_heard, time_of_day, human_present)` -> "free will" confidence | `training/data/utterance_training_data.json`  | `training/train_utterance.py`  |
 
 The classifier's training data is a direct list of labeled examples - each rule is one exact input combination, read straight into the training set (no ranges, no expansion). The regressor's training data is likewise a direct list, but of `(eavesdropped_context, time_since_heard, time_of_day, confidence)` points describing the target surface - there's no classification step, just curve-fitting.
 
@@ -93,13 +96,17 @@ Features are fixed and must match what `State.get_context()` returns:
 
 ```
 awake_phase, has_pending_prompt, is_thinking, has_pending_response,
-is_speaking
+is_speaking, human_present
 ```
+
+`human_present` (0|1, currently always 1 in `State`) - with 0, a pending
+prompt maps to Nothing instead of Prompt, so prompts stay queued until
+someone is around. Wake/sleep/speak are unaffected.
 
 Edit `training/data/utterance_training_data.json` to reshape the free-will confidence surface instead. Each entry is a single `(eavesdropped_context, time_since_heard, time_of_day, confidence)` point:
 
 ```json
-{ "inputs": { "eavesdropped_context": 40, "time_since_heard": 20, "time_of_day": 14.0 }, "confidence": 0.4601 }
+{ "inputs": { "eavesdropped_context": 40, "time_since_heard": 40, "time_of_day": 14.0, "human_present": 1 }, "confidence": 0.6357 }
 ```
 
 Add, remove, or re-value points to change the surface's shape - there's no

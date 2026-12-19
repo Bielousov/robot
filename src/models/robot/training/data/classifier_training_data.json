@@ -6,7 +6,8 @@
       "has_pending_prompt": 0,
       "is_thinking": 0,
       "has_pending_response": 0,
-      "speaking": 0
+      "speaking": 0,
+      "human_present": 1
     },
     "label": 1
   },
@@ -17,7 +18,8 @@
       "has_pending_prompt": 0,
       "is_thinking": 0,
       "has_pending_response": 0,
-      "speaking": 0
+      "speaking": 0,
+      "human_present": 1
     },
     "label": 2
   },
@@ -28,7 +30,8 @@
       "has_pending_prompt": 1,
       "is_thinking": 0,
       "has_pending_response": 0,
-      "speaking": 0
+      "speaking": 0,
+      "human_present": 1
     },
     "label": 2
   },
@@ -39,7 +42,8 @@
       "has_pending_prompt": 0,
       "is_thinking": 1,
       "has_pending_response": 0,
-      "speaking": 0
+      "speaking": 0,
+      "human_present": 1
     },
     "label": 2
   },
@@ -50,7 +54,8 @@
       "has_pending_prompt": 0,
       "is_thinking": 0,
       "has_pending_response": 1,
-      "speaking": 0
+      "speaking": 0,
+      "human_present": 1
     },
     "label": 2
   },
@@ -61,11 +66,11 @@
       "has_pending_prompt": 0,
       "is_thinking": 0,
       "has_pending_response": 0,
-      "speaking": 1
+      "speaking": 1,
+      "human_present": 1
     },
     "label": 2
   },
-
   {
     "description": "Prompt",
     "inputs": {
@@ -73,7 +78,8 @@
       "has_pending_prompt": 1,
       "is_thinking": 0,
       "has_pending_response": 0,
-      "speaking": 0
+      "speaking": 0,
+      "human_present": 1
     },
     "label": 3
   },
@@ -84,11 +90,11 @@
       "has_pending_prompt": 1,
       "is_thinking": 0,
       "has_pending_response": 0,
-      "speaking": 1
+      "speaking": 1,
+      "human_present": 1
     },
     "label": 3
   },
-
   {
     "description": "Speak",
     "inputs": {
@@ -96,7 +102,8 @@
       "has_pending_prompt": 0,
       "is_thinking": 0,
       "has_pending_response": 1,
-      "speaking": 0
+      "speaking": 0,
+      "human_present": 1
     },
     "label": 4
   },
@@ -107,7 +114,8 @@
       "has_pending_prompt": 0,
       "is_thinking": 0,
       "has_pending_response": 1,
-      "speaking": 0
+      "speaking": 0,
+      "human_present": 1
     },
     "label": 4
   },
@@ -118,7 +126,8 @@
       "has_pending_prompt": 0,
       "is_thinking": 1,
       "has_pending_response": 1,
-      "speaking": 0
+      "speaking": 0,
+      "human_present": 1
     },
     "label": 4
   },
@@ -129,11 +138,11 @@
       "has_pending_prompt": 1,
       "is_thinking": 0,
       "has_pending_response": 1,
-      "speaking": 0
+      "speaking": 0,
+      "human_present": 1
     },
     "label": 4
   },
-
   {
     "description": "SKIP: Awake",
     "inputs": {
@@ -141,7 +150,8 @@
       "has_pending_prompt": 0,
       "is_thinking": 0,
       "has_pending_response": 0,
-      "speaking": 0
+      "speaking": 0,
+      "human_present": 1
     },
     "label": 0
   },
@@ -152,7 +162,8 @@
       "has_pending_prompt": 0,
       "is_thinking": 0,
       "has_pending_response": 0,
-      "speaking": 0
+      "speaking": 0,
+      "human_present": 1
     },
     "label": 0
   },
@@ -163,7 +174,8 @@
       "has_pending_prompt": 1,
       "is_thinking": 1,
       "has_pending_response": 0,
-      "speaking": 0
+      "speaking": 0,
+      "human_present": 1
     },
     "label": 0
   },
@@ -174,7 +186,8 @@
       "has_pending_prompt": 0,
       "is_thinking": 0,
       "has_pending_response": 1,
-      "speaking": 1
+      "speaking": 1,
+      "human_present": 1
     },
     "label": 0
   },
@@ -185,7 +198,212 @@
       "has_pending_prompt": 0,
       "is_thinking": 0,
       "has_pending_response": 0,
-      "speaking": 1
+      "speaking": 1,
+      "human_present": 1
+    },
+    "label": 0
+  },
+  {
+    "description": "Sleep (no one around)",
+    "inputs": {
+      "awake_phase": -1,
+      "has_pending_prompt": 0,
+      "is_thinking": 0,
+      "has_pending_response": 0,
+      "speaking": 0,
+      "human_present": 0
+    },
+    "label": 1
+  },
+  {
+    "description": "Wake up (no one around)",
+    "inputs": {
+      "awake_phase": 2,
+      "has_pending_prompt": 0,
+      "is_thinking": 0,
+      "has_pending_response": 0,
+      "speaking": 0,
+      "human_present": 0
+    },
+    "label": 2
+  },
+  {
+    "description": "Wake up (no one around)",
+    "inputs": {
+      "awake_phase": 2,
+      "has_pending_prompt": 1,
+      "is_thinking": 0,
+      "has_pending_response": 0,
+      "speaking": 0,
+      "human_present": 0
+    },
+    "label": 2
+  },
+  {
+    "description": "Wake up (no one around)",
+    "inputs": {
+      "awake_phase": 2,
+      "has_pending_prompt": 0,
+      "is_thinking": 1,
+      "has_pending_response": 0,
+      "speaking": 0,
+      "human_present": 0
+    },
+    "label": 2
+  },
+  {
+    "description": "Wake up (no one around)",
+    "inputs": {
+      "awake_phase": 2,
+      "has_pending_prompt": 0,
+      "is_thinking": 0,
+      "has_pending_response": 1,
+      "speaking": 0,
+      "human_present": 0
+    },
+    "label": 2
+  },
+  {
+    "description": "Wake up (no one around)",
+    "inputs": {
+      "awake_phase": 2,
+      "has_pending_prompt": 0,
+      "is_thinking": 0,
+      "has_pending_response": 0,
+      "speaking": 1,
+      "human_present": 0
+    },
+    "label": 2
+  },
+  {
+    "description": "SKIP: Prompt (no one around)",
+    "inputs": {
+      "awake_phase": 1,
+      "has_pending_prompt": 1,
+      "is_thinking": 0,
+      "has_pending_response": 0,
+      "speaking": 0,
+      "human_present": 0
+    },
+    "label": 0
+  },
+  {
+    "description": "SKIP: Prompt (no one around)",
+    "inputs": {
+      "awake_phase": 1,
+      "has_pending_prompt": 1,
+      "is_thinking": 0,
+      "has_pending_response": 0,
+      "speaking": 1,
+      "human_present": 0
+    },
+    "label": 0
+  },
+  {
+    "description": "Speak (no one around)",
+    "inputs": {
+      "awake_phase": 0,
+      "has_pending_prompt": 0,
+      "is_thinking": 0,
+      "has_pending_response": 1,
+      "speaking": 0,
+      "human_present": 0
+    },
+    "label": 4
+  },
+  {
+    "description": "Speak (no one around)",
+    "inputs": {
+      "awake_phase": 1,
+      "has_pending_prompt": 0,
+      "is_thinking": 0,
+      "has_pending_response": 1,
+      "speaking": 0,
+      "human_present": 0
+    },
+    "label": 4
+  },
+  {
+    "description": "Speak (no one around)",
+    "inputs": {
+      "awake_phase": 1,
+      "has_pending_prompt": 0,
+      "is_thinking": 1,
+      "has_pending_response": 1,
+      "speaking": 0,
+      "human_present": 0
+    },
+    "label": 4
+  },
+  {
+    "description": "Speak (no one around)",
+    "inputs": {
+      "awake_phase": 1,
+      "has_pending_prompt": 1,
+      "is_thinking": 0,
+      "has_pending_response": 1,
+      "speaking": 0,
+      "human_present": 0
+    },
+    "label": 4
+  },
+  {
+    "description": "SKIP: Awake (no one around)",
+    "inputs": {
+      "awake_phase": 0,
+      "has_pending_prompt": 0,
+      "is_thinking": 0,
+      "has_pending_response": 0,
+      "speaking": 0,
+      "human_present": 0
+    },
+    "label": 0
+  },
+  {
+    "description": "SKIP: Asleep (no one around)",
+    "inputs": {
+      "awake_phase": 1,
+      "has_pending_prompt": 0,
+      "is_thinking": 0,
+      "has_pending_response": 0,
+      "speaking": 0,
+      "human_present": 0
+    },
+    "label": 0
+  },
+  {
+    "description": "SKIP: Prompt (no one around)",
+    "inputs": {
+      "awake_phase": 1,
+      "has_pending_prompt": 1,
+      "is_thinking": 1,
+      "has_pending_response": 0,
+      "speaking": 0,
+      "human_present": 0
+    },
+    "label": 0
+  },
+  {
+    "description": "SKIP: Speak (no one around)",
+    "inputs": {
+      "awake_phase": 1,
+      "has_pending_prompt": 0,
+      "is_thinking": 0,
+      "has_pending_response": 1,
+      "speaking": 1,
+      "human_present": 0
+    },
+    "label": 0
+  },
+  {
+    "description": "SKIP: Speaking (no one around)",
+    "inputs": {
+      "awake_phase": 1,
+      "has_pending_prompt": 0,
+      "is_thinking": 0,
+      "has_pending_response": 0,
+      "speaking": 1,
+      "human_present": 0
     },
     "label": 0
   }

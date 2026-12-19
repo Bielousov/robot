@@ -191,8 +191,17 @@ class Robot:
         return self._voice_playing or time.monotonic() < self._voice_muted_until
 
     def _on_listen(self, listening: bool):
-        """Callback for Ears to send recognized text for processing."""
+        """Callback for Ears on every Silero VAD speech/silence transition.
+
+        Also refreshes last_heard_time on both edges, so "time since heard"
+        counts from when someone actually stopped talking - not from when
+        Whisper finished transcribing (which lags by the segmenter's silence
+        timeout plus inference, and never happens at all for speech the
+        noise/hallucination filters drop). Otherwise a long sentence, or
+        speech that got filtered, reads as silence to Utterances.
+        """
         self.state.is_listening = listening
+        self.state.set_last_heard()
         if self.state.dice(0.75):
             self.eyes.blink()
 

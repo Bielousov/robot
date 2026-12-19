@@ -46,10 +46,12 @@ ClassifierModelConfig = {
     'alpha': 0.01,
 }
 
-# 3-input (eavesdropped_context, time_since_heard, time_of_day) -> 1-output
+# 4-input (eavesdropped_context, time_since_heard, time_of_day, human_present)
+# -> 1-output
 # (confidence) regressor - a smooth surface: a rising-then-fading hump in
 # time_since_heard, scaled by an eavesdropped_context multiplier and a
-# time_of_day multiplier (dipped overnight), still much simpler to fit than
+# time_of_day multiplier (dipped overnight) and a human_present multiplier
+# (~0 with no one around), still much simpler to fit than
 # the Robot Model's classification. The absolute floors
 # (MIN_CONTEXT/MIN_SILENCE_S in Utterances) stay hard gates in code rather
 # than model inputs - they're step conditions, and MLPs are bad at hard steps.

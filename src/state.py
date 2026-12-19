@@ -15,6 +15,9 @@ class State:
         self.is_listening = False
         self.is_speaking = False
         self.is_thinking = False
+        # Whether someone is around (1) or not (0). Constant for now, until
+        # there's a real presence signal to drive it.
+        self.human_present = 1
         self.eavesdrop_limit = Env.EavesdropHistoryLimit
         self.eavesdrop = deque(maxlen=self.eavesdrop_limit)
         self.prompts = []
@@ -34,8 +37,10 @@ class State:
 
     # Only chatter heard this recently counts toward eavesdropped_context -
     # otherwise a single "ok" after a long quiet spell would read as a full
-    # conversation because the buffer still holds words from long ago.
-    EAVESDROP_CONTEXT_WINDOW_S = 120
+    # conversation because the buffer still holds words from long ago. Wide
+    # enough to still cover the conversation itself once Utterances' silence
+    # window (peaking ~40s, up to TIME_SINCE_HEARD_MAX_S) has passed.
+    EAVESDROP_CONTEXT_WINDOW_S = 240
 
     @property
     def eavesdropped_context(self):
@@ -53,9 +58,13 @@ class State:
     def last_spoke_time_diff(self):
         return self._get_time_since(self.last_spoke_time, 3600)
 
+    # Cap for time_since_heard - must match the largest time_since_heard in
+    # the Utterance Model's training data, where confidence has faded to 0.
+    TIME_SINCE_HEARD_MAX_S = 120
+
     @property
     def time_since_heard(self):
-        return self._get_time_since(self.last_heard_time, 60)
+        return self._get_time_since(self.last_heard_time, self.TIME_SINCE_HEARD_MAX_S)
 
     @property
     def time_of_day(self):
@@ -91,7 +100,11 @@ class State:
         """
         Generates the input vector for the Neural Network.
         Matches training: [awake_phase, has_pending_prompt, is_thinking,
-        has_pending_response, speaking]
+        has_pending_response, speaking, human_present]
+
+        With human_present 0 the model won't act on pending prompts (they
+        stay queued until someone is around); wake/sleep/speak are
+        unaffected.
 
         eavesdropped_context/time_since_heard/last_spoke_time_diff are
         deliberately not part of this vector - they only ever gated the
@@ -107,7 +120,8 @@ class State:
             self.has_pending_prompt,
             self.is_thinking,
             self.has_pending_response,
-            self.is_speaking
+            self.is_speaking,
+            self.human_present
         ]])
 
     def append_eavesdrop(self, text: str):

@@ -18,24 +18,28 @@ class Utterances:
     The confidence itself is neural-network-driven (see
     training/train_utterance.py) rather than a hand-written formula - a
     small MLPRegressor fit to a target surface over
-    (eavesdropped_context, time_since_heard, time_of_day):
+    (eavesdropped_context, time_since_heard, time_of_day, human_present):
 
     - time_since_heard shapes a hump, not a monotonic ramp: confidence
-      rises from MIN_SILENCE_S (don't cut off a conversation that just
-      paused) up to a peak around 15s, then fades back down toward 0 by
-      60s (the overheard context is stale by then - speaking up "late"
-      about something no longer relevant feels wrong even with plenty of
-      silence).
+      stays 0 until MIN_SILENCE_S (a conversation can easily pause for
+      10-15s while people think - that's not an opening), rises to a peak
+      around 40s (the conversation is clearly over), then fades back down
+      toward 0 by 120s (the overheard context is stale by then - speaking
+      up "late" about something no longer relevant feels wrong even with
+      plenty of silence).
     - eavesdropped_context acts as a multiplier on that whole hump: with
       little overheard context, even the peak (~15s) stays low - only a
       lucky roll fires. With a lot of context, the multiplier is high
       enough that confidence is already substantial well before the peak,
-      so it can fire earlier than 15s too.
+      so it can fire earlier than 40s too (but never before MIN_SILENCE_S).
     - time_of_day is a second multiplier: confidence is significantly
       lower overnight (ramping down from 21.5 to 24.0, back up from 0.0 to
       7.5) than during the day/evening (7.5-21.5, unaffected) - the robot
       shouldn't be as chatty in the middle of the night even if it's heard
       plenty and the room's been quiet a while.
+    - human_present is a third multiplier: with no one around (0)
+      confidence drops to ~5% of what it would otherwise be - still
+      possible, but unlikely.
 
     MIN_CONTEXT/MIN_SILENCE_S themselves stay hard gates here, in code,
     rather than something the model has to learn - they're step conditions
@@ -46,8 +50,9 @@ class Utterances:
 
     MIN_CONTEXT = 8
     # True floor: never fire before this many seconds of silence, so a
-    # brief pause mid-conversation is never mistaken for an opening.
-    MIN_SILENCE_S = 5
+    # pause mid-conversation is never mistaken for an opening. Matches where
+    # the training data's confidence starts rising from 0.
+    MIN_SILENCE_S = 20
     # Cooldown after the robot last spoke (any reply, not just an utterance),
     # so it doesn't chime in again on the very next pause.
     MIN_SINCE_SPOKE_S = 180
@@ -114,6 +119,10 @@ class Utterances:
             return None
         if state.is_thinking or state.is_speaking:
             return None
+        # Someone is talking right now (live VAD) - never cut in mid-speech,
+        # whatever time_since_heard says.
+        if state.is_listening:
+            return None
         if state.eavesdropped_context < self.MIN_CONTEXT:
             return None
         if state.time_since_heard < self.MIN_SILENCE_S:
@@ -122,17 +131,18 @@ class Utterances:
             return None
 
         return self._predict_confidence(
-            state.eavesdropped_context, state.time_since_heard, state.time_of_day
+            state.eavesdropped_context, state.time_since_heard, state.time_of_day,
+            state.human_present,
         )
 
-    def _predict_confidence(self, eavesdropped_context, time_since_heard, time_of_day):
+    def _predict_confidence(self, eavesdropped_context, time_since_heard, time_of_day, human_present):
         """Runs the trained model for one (eavesdropped_context,
-        time_since_heard, time_of_day) triple, clipped to [0, 1] since
+        time_since_heard, time_of_day, human_present) input, clipped to [0, 1] since
         MLPRegressor's output isn't bounded and can slightly over/undershoot
         near the target surface's corners (0 at either floor, 1 once both
         ramps are maxed out and it's not the middle of the night).
         """
-        x = np.array([[eavesdropped_context, time_since_heard, time_of_day]])
+        x = np.array([[eavesdropped_context, time_since_heard, time_of_day, human_present]])
         x_scaled = self.scaler.transform(x)
         # Same harmless matmul over/underflow noise as during training (see
         # train_utterance.py's _fit_candidate) - this runs on every eligible

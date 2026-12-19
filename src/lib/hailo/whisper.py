@@ -82,6 +82,13 @@ class SileroVAD:
         import torch
         from silero_vad import load_silero_vad
 
+        # One thread is plenty for a 512-sample frame (Silero's own
+        # recommendation), and it matters here: by default torch spins up
+        # one OpenMP worker per core, which then fight Ollama (and every
+        # other thread in this process, e.g. the eyes) for the CPU ~30x a
+        # second - badly so while Ollama is busy loading/unloading a model.
+        torch.set_num_threads(1)
+
         self._torch = torch
         self._model = load_silero_vad()
         self._threshold = threshold

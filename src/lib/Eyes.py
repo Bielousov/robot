@@ -44,6 +44,10 @@ class Eyes:
 
         # Animation queue
         self.animation = []
+        # What's currently on the LEDs - render() skips the redraw (pixel
+        # loop + SPI transfer) while neither the frame nor contrast change.
+        self._rendered_frame = None
+        self._rendered_contrast = None
         # Which eye (0 = left, 1 = right) the next loading() sweep runs on.
         self._loading_eye = 0
         self.frame = EyeBitmap.copy()
@@ -97,8 +101,19 @@ class Eyes:
         # both eyes side by side (2 * width wide, e.g. loading()), drawn as-is.
         mirrored = self.frame.shape[1] == self.width
 
-        with canvas(self.device) as draw:
+        # Most ticks show the same frame (idle eyes, or a loading step held
+        # for several ticks - same array object), and the display keeps
+        # showing it without a redraw. Skipping those keeps this thread's
+        # per-tick cost near zero instead of a Python pixel loop + SPI write
+        # 20-30x a second competing with everything else for the GIL/CPU.
+        if self._rendered_contrast != self.contrast:
             self.device.contrast(self.contrast)
+            self._rendered_contrast = self.contrast
+        if self.frame is self._rendered_frame:
+            return
+        self._rendered_frame = self.frame
+
+        with canvas(self.device) as draw:
             for y in range(self.height):
                 for x in range(self.frame.shape[1]):
                     fill = int(self.frame[y][x])

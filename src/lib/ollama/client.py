@@ -1,4 +1,5 @@
 import os
+import shutil
 import signal
 import subprocess
 import time
@@ -15,6 +16,15 @@ OLLAMA_BIN = OLLAMA_PATH / "bin" / "ollama"
 LOGS_PATH = OLLAMA_PATH / "server.log"
 
 OLLAMA_URL = "http://localhost:11434"
+
+# CPU (nice) and disk (ionice best-effort class, lowest priority) priority
+# for the spawned 'ollama serve' and the runner processes it forks. Model
+# load/unload saturates every core and the SD card; at equal priority that
+# starves the robot's own realtime-ish threads (eyes animation, mic capture).
+# Lower priority only yields when something else actually wants the CPU/disk,
+# so idle-machine inference speed is unaffected.
+SERVER_NICE = 10
+SERVER_IONICE_LEVEL = 7
 
 # How long to wait for a freshly spawned server to accept connections.
 SERVER_START_TIMEOUT_S = 30
@@ -68,7 +78,7 @@ class OllamaClient:
         print(f"[Ollama] Starting '{OLLAMA_BIN} serve'...")
         with open(LOGS_PATH, "ab") as log_file:
             self.process = subprocess.Popen(
-                [str(OLLAMA_BIN), "serve"],
+                self._low_priority_prefix() + [str(OLLAMA_BIN), "serve"],
                 stdout=log_file,
                 stderr=subprocess.STDOUT,
                 env=os.environ.copy(),
@@ -94,6 +104,42 @@ class OllamaClient:
             f"Timed out waiting for 'ollama serve' to become ready after {SERVER_START_TIMEOUT_S}s."
         )
 
+    @staticmethod
+    def _low_priority_prefix():
+        """`nice`/`ionice` command prefix (whichever are installed) - used
+        instead of Popen(preexec_fn=os.nice) because preexec_fn isn't safe
+        once other threads are running (the eyes thread already is)."""
+        prefix = []
+        if shutil.which("nice"):
+            prefix += ["nice", "-n", str(SERVER_NICE)]
+        if shutil.which("ionice"):
+            prefix += ["ionice", "-c", "2", "-n", str(SERVER_IONICE_LEVEL)]
+        return prefix
+
+    def _request_options(self, options=None):
+        """Options sent with every request. num_thread is a load-time
+        (runner) option in Ollama: a request with a different value than
+        the loaded model's makes Ollama unload and reload it, so preload()
+        and chat() must always send the same one."""
+        options = dict(options or {})
+        num_thread = os.environ.get("OLLAMA_THREADS")
+        if num_thread:
+            options.setdefault("num_thread", int(num_thread))
+        return options
+
+    def preload(self):
+        """Load the model into memory now (and keep it there) rather than
+        on the first chat() - an empty generate request just loads it. Run
+        at startup, while the eyes show the loading animation, so the
+        multi-second load doesn't land in the middle of a conversation."""
+        print(f"[Ollama] Loading model '{self.model}' into memory...")
+        self._client.generate(
+            model=self.model,
+            keep_alive=-1,
+            options=self._request_options(),
+        )
+        print(f"[Ollama] Model '{self.model}' is loaded.")
+
     def load_model(self, model: str):
         """Bind to the given model, pulling it only if not already present.
 
@@ -110,6 +156,7 @@ class OllamaClient:
             self._client.pull(model)
 
         self.model = model
+        self.preload()
         print(f"[Ollama] Model '{self.model}' is ready.")
 
     def _model_exists_locally(self, model: str) -> bool:
@@ -128,11 +175,7 @@ class OllamaClient:
         kwargs.setdefault("stream", True)
         kwargs.setdefault("think", False)
         kwargs.setdefault("keep_alive", -1)
-
-        num_thread = os.environ.get("OLLAMA_THREADS")
-        if num_thread:
-            options = kwargs.setdefault("options", {})
-            options.setdefault("num_thread", int(num_thread))
+        kwargs["options"] = self._request_options(kwargs.get("options"))
 
         return self._client.chat(**kwargs)
 

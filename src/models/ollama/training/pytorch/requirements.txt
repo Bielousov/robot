@@ -1,0 +1,10 @@
+# Own venv (training/pytorch/.venv, built by setup.sh) - separate from the
+# project's main venv because models that need this backend ship remote
+# code written against transformers 5.x, which needs Python >= 3.10.
+torch>=2.9
+transformers>=5.12
+peft>=0.17
+accelerate>=1.10
+safetensors>=0.6
+huggingface_hub>=0.36
+jinja2>=3.1

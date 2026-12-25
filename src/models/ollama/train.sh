@@ -105,14 +105,32 @@ require_command() {
     fi
 }
 
-# Detect platform and training backend
+# Base models MLX can't load (e.g. LiquidAI/LFM3) are trained by the
+# PyTorch workaround backend instead (training/pytorch/ - all of its code
+# lives there). needs_workaround.py exits 0 for those, 1 if MLX supports the
+# model, 3 if it couldn't tell; it also prints the model_type.
+WORKAROUND_CHECK="$SCRIPT_DIR/training/pytorch/needs_workaround.py"
+
+# Detect platform and training backend (TRAINING_BACKEND=darwin|aarch64|pytorch
+# overrides)
 detect_backend() {
+    if [ -n "${TRAINING_BACKEND:-}" ]; then
+        echo "$TRAINING_BACKEND"
+        return 0
+    fi
+
     SYSTEM=$(uname -s)
 
     # Try to use GPU training on macOS if MLX is available
     if [ "$SYSTEM" = "Darwin" ]; then
         if "$PYTHON" -c "import mlx_lm" >/dev/null 2>&1; then
-            echo "darwin"
+            status=0
+            "$PYTHON" "$WORKAROUND_CHECK" "$BASE_MODEL" >/dev/null 2>&1 || status=$?
+            if [ "$status" -eq 0 ]; then
+                echo "pytorch"
+            else
+                echo "darwin"
+            fi
             return 0
         fi
     fi
@@ -122,6 +140,11 @@ detect_backend() {
 }
 
 BACKEND=$(detect_backend)
+
+# Python that runs the backend's train/merge scripts. The PyTorch workaround
+# backend brings its own venv (newer Python/transformers than the main one).
+BACKEND_PYTHON="$PYTHON"
+MODEL_TYPE=""
 
 printf '%s\n' "[train] =========================================="
 printf '%s\n' "[train] LoRA Personality Training"
@@ -140,6 +163,10 @@ case "$BACKEND" in
         CPUS=$(nproc 2>/dev/null || echo "?")
         printf '%s\n' "[train] Mode: CPU (PyTorch)"
         printf '%s\n' "[train] Architecture: ARM64 ($CPUS cores)"
+        ;;
+    pytorch)
+        MODEL_TYPE=$("$PYTHON" "$WORKAROUND_CHECK" "$BASE_MODEL" 2>/dev/null || true)
+        printf '%s\n' "[train] Mode: PyTorch + PEFT workaround (MLX can't load model type '${MODEL_TYPE:-?}')"
         ;;
 esac
 
@@ -165,6 +192,9 @@ case "$BACKEND" in
             exit 1
         fi
         ;;
+    pytorch)
+        BACKEND_PYTHON=$(sh "$SCRIPT_DIR/training/pytorch/setup.sh" | tail -n 1)
+        ;;
 esac
 
 if ! command -v ollama >/dev/null 2>&1; then
@@ -188,7 +218,7 @@ require_file "$DATA_DIR/valid.jsonl"
 printf '%s\n' "[train] Training LoRA adapter"
 mkdir -p "$ADAPTER_DIR"
 
-TRAINING_HF_TOKEN="$TRAINING_HF_TOKEN" "$PYTHON" "$SCRIPT_DIR/training/$BACKEND/train_adapter.py" \
+TRAINING_HF_TOKEN="$TRAINING_HF_TOKEN" "$BACKEND_PYTHON" "$SCRIPT_DIR/training/$BACKEND/train_adapter.py" \
     "$BASE_MODEL" \
     "$DATA_DIR" \
     "$ADAPTER_DIR" \
@@ -205,7 +235,7 @@ fi
 printf '%s\n' "[train] Merging adapter with base model"
 mkdir -p "$FUSED_DIR"
 
-TRAINING_HF_TOKEN="$TRAINING_HF_TOKEN" "$PYTHON" "$SCRIPT_DIR/training/$BACKEND/merge_adapter.py" \
+TRAINING_HF_TOKEN="$TRAINING_HF_TOKEN" "$BACKEND_PYTHON" "$SCRIPT_DIR/training/$BACKEND/merge_adapter.py" \
     "$BASE_MODEL" \
     "$ADAPTER_DIR" \
     "$FUSED_DIR"
@@ -215,15 +245,28 @@ require_file "$FUSED_DIR/config.json"
 printf '%s\n' "[train] Creating Ollama model"
 MODELFILE="$TRAINING_BUILD_DIR/Modelfile"
 
-sed "s|{{FUSED_MODEL_DIR}}|$FUSED_DIR|g" "$SCRIPT_DIR/training/Modelfile.template" > "$MODELFILE"
+# A backend can ship a model-specific Modelfile (e.g. the PyTorch backend's
+# Modelfile.lfm3.template); otherwise the shared one is used.
+MODELFILE_TEMPLATE="$SCRIPT_DIR/training/Modelfile.template"
+if [ -n "$MODEL_TYPE" ] && [ -f "$SCRIPT_DIR/training/$BACKEND/Modelfile.$MODEL_TYPE.template" ]; then
+    MODELFILE_TEMPLATE="$SCRIPT_DIR/training/$BACKEND/Modelfile.$MODEL_TYPE.template"
+fi
+printf '%s\n' "[train] Modelfile template: $MODELFILE_TEMPLATE"
+sed "s|{{FUSED_MODEL_DIR}}|$FUSED_DIR|g" "$MODELFILE_TEMPLATE" > "$MODELFILE"
 
 OLLAMA_STORE_READY=0
 if command -v ollama >/dev/null 2>&1; then
     if start_ollama_server; then
+        QUANTIZE_ARGS=""
         if [ -n "$OLLAMA_QUANTIZE" ]; then
-            OLLAMA_HOST="$OLLAMA_BUILD_HOST" ollama create "$MODEL_NAME" -f "$MODELFILE" --quantize "$OLLAMA_QUANTIZE"
-        else
-            OLLAMA_HOST="$OLLAMA_BUILD_HOST" ollama create "$MODEL_NAME" -f "$MODELFILE"
+            QUANTIZE_ARGS="--quantize $OLLAMA_QUANTIZE"
+        fi
+        # shellcheck disable=SC2086
+        if ! OLLAMA_HOST="$OLLAMA_BUILD_HOST" ollama create "$MODEL_NAME" -f "$MODELFILE" $QUANTIZE_ARGS; then
+            echo "[train] ERROR: 'ollama create' failed - the merged model is still in $FUSED_DIR" >&2
+            echo "[train] An \"unsupported architecture\" error means this Ollama ($(ollama --version 2>/dev/null | sed -nE 's/.*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' | tail -n 1)) can't import" >&2
+            echo "[train] the base model's architecture - newer architectures need a newer Ollama here, and on the RPi5." >&2
+            exit 1
         fi
         stop_ollama_server
         printf '%s\n' "[train] Created Ollama model: $MODEL_NAME"

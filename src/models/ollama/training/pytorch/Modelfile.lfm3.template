@@ -1,0 +1,22 @@
+# LFM3 variant of ../Modelfile.template, picked by train.sh for model_type
+# "lfm3". Same ChatML turns; the assistant turn is prefilled with an empty
+# "<think></think>" - LFM3's own chat template does that when thinking is
+# off, and the PyTorch backend trains with thinking off, so the model expects
+# its reply to start right after it.
+FROM {{FUSED_MODEL_DIR}}
+
+TEMPLATE """{{- if .Messages }}
+{{- range .Messages }}
+{{- if eq .Role "system" }}<|im_start|>system
+{{ .Content }}<|im_end|>
+{{- else if eq .Role "user" }}<|im_start|>user
+{{ .Content }}<|im_end|>
+{{- else if eq .Role "assistant" }}<|im_start|>assistant
+{{ .Content }}<|im_end|>
+{{- end }}
+{{- end }}
+{{- end }}<|im_start|>assistant
+<think></think>"""
+
+PARAMETER stop "<|im_end|>"
+SYSTEM "You are Pip, an autonomous robot. Reply briefly and directly. When asked to explain something or how or why something works, give a clear, complete explanation in a few spoken sentences. Do not describe yourself as an AI assistant."

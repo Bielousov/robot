@@ -7,7 +7,9 @@ Train a custom LoRA personality adapter for the Qwen2.5-1.5B model. One script, 
 | **GPU** (MLX)     | Mac (Apple Silicon)             | ~100x faster | macOS detected + MLX installed |
 | **CPU** (PyTorch) | Any (RPi5, servers, Linux, Mac) | ~1 iter/min  | Default / no MLX               |
 
-Single script handles both. Outputs are identical **Hugging Face format models** ready for Hailo HEF conversion.
+Single script handles both. The fused checkpoint remains in Hugging Face format
+for Hailo conversion; the Ollama deployment artifact is exported separately as
+GGUF for CPU inference.
 
 ## Quick Start
 
@@ -15,14 +17,14 @@ Single script handles both. Outputs are identical **Hugging Face format models**
 ./train.sh
 ```
 
-That's it. The script auto-detects your platform:
+After the one-time llama.cpp setup below, run:
 
-- **Apple Soilicon Mac with MLX**: Uses GPU training (fast)
+- **Apple Silicon Mac with MLX**: Uses GPU training (fast)
 - **Everywhere else**: Uses PyTorch CPU training (universal)
 
-Outputs the final portable Ollama model store to `build/pip/` (training
-intermediates - data split, adapter, fused model, Modelfile - live separately
-under `training/build/`, wiped at the start of every run).
+Outputs the final CPU-compatible Ollama model store to `build/pip/` (training
+intermediates - data split, adapter, fused model, GGUF and Modelfiles - live
+separately under `training/build/`, wiped at the start of every run).
 
 **Customizable parameters:**
 
@@ -35,15 +37,38 @@ LEARNING_RATE=1e-4 \
 ./train.sh
 ```
 
+Routine training/conversion output is summarized by default. Full logs are
+written under `training/build/logs/`; on failure, the last 40 lines are shown.
+Set `TRAIN_VERBOSE=1` to stream full tool output.
+
 ### Upload to RPi5
 
-`train.sh` runs `ollama create` locally against an isolated, disposable Ollama
-server (a fresh `OLLAMA_MODELS` directory on a non-default port, so it never
-touches your regular Ollama setup) and prints the resulting portable model
-store's path: `build/pip/`. That directory *is* the model as Ollama itself
-stores it - content-addressed blobs plus a manifest, no absolute paths - so
-there's no conversion step needed on the robot, just uploading it and
-registering it in place:
+The RPi CPU runtime cannot load the MLX-backed safetensors store produced by a
+native macOS import. `train.sh` therefore exports the fused checkpoint to
+GGUF, quantizes it with llama.cpp (Q4_K_M by default), and runs `ollama create`
+against an isolated server. The resulting `build/pip/` store is CPU-compatible
+and portable; the Pi only needs the file copy/registration step below.
+
+Install llama.cpp only through the dedicated training installer. It clones and
+builds the tools into `src/models/ollama/training/llama/`:
+
+```bash
+sh src/models/ollama/training/install.sh
+```
+
+The repository's GGUF converter uses the project virtualenv's PyTorch and
+llama.cpp's bundled `gguf-py` library. Set `LLAMA_QUANTIZE` to another
+llama.cpp quantization type if desired, or override `LLAMA_CPP_DIR` /
+`LLAMA_QUANTIZE_BIN` if llama.cpp is installed elsewhere.
+The older `OLLAMA_QUANTIZE` setting applies to native safetensors/MLX imports
+and is ignored by this portable GGUF pipeline.
+
+After installing llama.cpp, convert the fused model already present in
+`training/build/fused/` without retraining the adapter:
+
+```bash
+REUSE_FUSED_MODEL=1 ./src/models/ollama/train.sh
+```
 
 ```bash
 # 1. Upload the model store
@@ -52,9 +77,8 @@ rsync -avz --progress build/pip/ pip@pip.local:/home/pip/robot/src/models/ollama
 # Or with SSH key authentication
 rsync -avz --progress -e "ssh -i ~/.ssh/id_rsa" build/pip/ pip@pip.local:/home/pip/robot/src/models/ollama/build/pip/
 
-# 2. Register it - verifies the blobs/manifest, then merges them into the
-#    robot's Ollama models directory (no `ollama create`, no Ollama binary
-#    needed on the robot for this step)
+# 2. Register it - verifies the GGUF format and model blobs, then merges them
+#    into the robot's Ollama models directory (no Ollama binary needed)
 ssh pip@pip.local "/home/pip/robot/src/models/ollama/install.sh pip"
 
 # 3. Restart the robot service - its own `ollama serve` (started with
@@ -62,18 +86,18 @@ ssh pip@pip.local "/home/pip/robot/src/models/ollama/install.sh pip"
 ssh pip@pip.local "sudo systemctl restart robot.service"
 ```
 
-**If Ollama isn't installed on the training machine**, `train.sh` skips this
-and falls back to printing instructions for uploading the raw fused model and
-converting it directly on the target machine instead (regenerating the
-Modelfile there, then running `ollama create` - see the script's own printed
-instructions for that path). [install.sh](install.sh) only *registers* an
-already-converted store (see below) - it doesn't run `ollama create`, so it
-isn't part of this fallback.
+**If Ollama isn't installed on the training machine**, `train.sh` still creates
+the GGUF and prints instructions to upload it with a relative-path Modelfile,
+then import it into Ollama on the Pi. That import happens on the Pi, so it
+doesn't use the fast portable-store registration step.
 
 **Network tips:**
 
 - Use `-z` to compress during transfer (faster on slower networks)
 - Use `--progress` to see transfer speed
+- `install.sh` uses rsync hard links for blobs when the uploaded store and
+  Ollama models directory are on the same filesystem; otherwise rsync copies
+  the data. This avoids rewriting the model's large blob files to the SD card.
 - Use `--bwlimit=10000` to limit bandwidth (in KiB/s)
 
 ### Running with Ollama (CPU Fallback)

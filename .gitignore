@@ -12,3 +12,4 @@
 **/lib/**/models
 **/models/**/build
 **/web/**/dist
+src/models/ollama/training/llama/

@@ -1,12 +1,11 @@
 # Ollama LoRA Personality Model
 
-Train a custom LoRA personality adapter for the base model (Qwen2.5-1.5B by default, `OLLAMA_BASE_MODEL` in `.env`). One script, auto-detected backend:
+Train a custom LoRA personality adapter for the Qwen2.5-1.5B model. One script, auto-detected backend:
 
 | Backend           | Hardware                        | Speed        | Auto-Selected When             |
 | ----------------- | ------------------------------- | ------------ | ------------------------------ |
 | **GPU** (MLX)     | Mac (Apple Silicon)             | ~100x faster | macOS detected + MLX installed |
 | **CPU** (PyTorch) | Any (RPi5, servers, Linux, Mac) | ~1 iter/min  | Default / no MLX               |
-| **PyTorch workaround** | Mac (Apple GPU via MPS), else CPU | ~2 iter/s on an M4 Pro | Mac + MLX, but MLX can't load the base model (e.g. `LiquidAI/LFM3-1.7B`) |
 
 Single script handles both. Outputs are identical **Hugging Face format models** ready for Hailo HEF conversion.
 
@@ -18,12 +17,8 @@ Single script handles both. Outputs are identical **Hugging Face format models**
 
 That's it. The script auto-detects your platform:
 
-- **Apple Silicon Mac with MLX**: Uses GPU training (fast)
-- **Apple Silicon Mac, base model MLX can't load** (e.g. `LiquidAI/LFM3-1.7B`):
-  uses the PyTorch workaround backend on the Mac GPU - see below
+- **Apple Soilicon Mac with MLX**: Uses GPU training (fast)
 - **Everywhere else**: Uses PyTorch CPU training (universal)
-
-Force a backend with `TRAINING_BACKEND=darwin|aarch64|pytorch`.
 
 Outputs the final portable Ollama model store to `build/pip/` (training
 intermediates - data split, adapter, fused model, Modelfile - live separately
@@ -133,33 +128,6 @@ for chunk in response:
 | -------------------------------------------------------------------- | ------------------------- |
 | [training/darwin/train_adapter.py](training/darwin/train_adapter.py) | MLX LoRA adapter training |
 | [training/darwin/merge_adapter.py](training/darwin/merge_adapter.py) | MLX adapter merge         |
-
-### PyTorch Workaround Backend (pytorch - models MLX can't load)
-
-Everything for this backend lives in [training/pytorch/](training/pytorch/).
-`train.sh` only decides when to use it: on a Mac with MLX, it asks
-`needs_workaround.py` whether `mlx_lm` can load the base model's `model_type`
-(the same lookup `mlx_lm` does). Qwen2.5 (`qwen2`) stays on MLX; LFM3 (`lfm3`)
-comes here.
-
-| File                                                                               | Purpose |
-| ---------------------------------------------------------------------------------- | ------- |
-| [training/pytorch/needs_workaround.py](training/pytorch/needs_workaround.py)       | Exit 0 if MLX can't load the base model (reads only its `config.json`) |
-| [training/pytorch/setup.sh](training/pytorch/setup.sh)                             | Builds the backend's own venv (`training/pytorch/.venv`, Python >= 3.10, `PYTORCH_PYTHON` to choose) - such models ship remote code for transformers 5.x, which the main Python 3.9 venv can't run |
-| [training/pytorch/train_adapter.py](training/pytorch/train_adapter.py)             | PyTorch + PEFT LoRA on MPS (else CPU). Mirrors MLX's LoRA defaults (rank 8, scale 20, all linear layers); loss only on assistant replies; thinking disabled in the chat template |
-| [training/pytorch/merge_adapter.py](training/pytorch/merge_adapter.py)             | Merge into a Hugging Face model dir (keeps the model's remote code files) |
-| [training/pytorch/Modelfile.lfm3.template](training/pytorch/Modelfile.lfm3.template) | Modelfile for `lfm3`: prefills `<think></think>` like LFM3's own template with thinking off. Any `Modelfile.<model_type>.template` here overrides the shared one |
-
-**Deploying LFM3 needs a newer Ollama.** `ollama create` 0.33.x rejects
-`Lfm3ForCausalLM` ("unsupported architecture"), and Ollama's own `lfm3`
-library model requires Ollama >= 0.40.13 - on the training Mac *and* the
-RPi5 (`OLLAMA_VERSION` in `.env`). Training and merging work regardless.
-
-Known quirk: with transformers 5.27, LFM3's remote code decodes garbage
-when generating with the KV cache in plain transformers (prefill is fine,
-so training is unaffected). For a quick local check of a merged model, call
-`generate(..., use_cache=False)`. Ollama/llama.cpp use their own
-implementation and aren't affected.
 
 ### Shared
 

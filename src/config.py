@@ -9,6 +9,11 @@ BASE_DIR = path.dirname(path.abspath(__file__))
 
 Name = getenv('NAME')
 
+def _optional_float(key):
+  """Float from env, or None when unset/empty (so 0 stays a real value)."""
+  value = (getenv(key) or '').strip()
+  return float(value) if value else None
+
 Env = Enum (
   BrainConfidenceScore      = float(getenv('BRAIN_CONFIDENCE_THRESHOLD', '0.9')),
   BrainContextLimit         = int(getenv('CONVERSATION_HISTORY_LIMIT', '4')),
@@ -16,7 +21,10 @@ Env = Enum (
   BrainFrequencyGamma       = int(getenv('BRAIN_FREQUENCY_GAMMA', '20')),
   Debug                     = bool(int(getenv('DEBUG', '0'))),
   EavesdropHistoryLimit     = int(getenv('EAVESDROP_HISTORY_LIMIT', '8')),
+  FollowUpWindow            = float(getenv('FOLLOW_UP_WINDOW_S', '8')),
   Voice                     = getenv('PIPER_MODEL_NAME', 'en_US-danny-low'),
+  VoiceNoiseScale           = _optional_float('PIPER_NOISE_SCALE'),
+  VoiceNoiseW               = _optional_float('PIPER_NOISE_W'),
   VoiceSampleRate           = int(getenv('PIPER_SAMPLE_RATE', '16000')),
   WhisperWakeAliases        = getenv('WHISPER_WAKE_ALIASES', 'robot'),
   WhisperModel              = getenv('WHISPER_MODEL_HEF'),

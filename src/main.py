@@ -1,3 +1,4 @@
+import logging
 import random
 import sys
 import time
@@ -16,6 +17,8 @@ from lib.Voice import Voice
 from config import Env, Name, Paths
 from intents import IntentHandler
 from state import State
+
+logger = logging.getLogger(__name__)
 
 # Both trained models Robot needs at startup - the Robot Model
 # (idle/sleep/wake/prompt/speak classifier) and the Utterance Model (the
@@ -247,10 +250,24 @@ class Robot:
     def _on_wake_word(self, text: str):
         """Callback triggered by the Ears class when the wake word is detected."""
         if text:
-            print(f"\n[EVENT] Wake Word Detected!")
-            print(f" > Message: {text}")
+            logger.info("Wake word detected: %s", text)
             self.state.prompts.append(text)
             self.eyes.focus(0, 0)
+            self.eyes.blink()
+            self._acknowledge()
+
+    def _acknowledge(self):
+        """Say a short in-character filler ("Oh!", "Hm.", "Yes, yes.") right
+        away, so the pause while the LLM processes the prompt feels natural.
+        Avoids repeating the previous pick back to back."""
+        options = self.quick_responses.data.get("acknowledge") or []
+        if not options:
+            return
+        last = getattr(self, "_last_ack", None)
+        choices = [o for o in options if o != last] or options
+        phrase = random.choice(choices)
+        self._last_ack = phrase
+        self.voice.say(phrase)
 
     def run(self):
         # Create brain and logic threads and keep references so we can change
@@ -287,6 +304,11 @@ class Robot:
         self.voice.stop()
 
 if __name__ == "__main__":
+    logging.basicConfig(
+        level=logging.INFO,
+        format="[%(asctime)s] [%(levelname)s] %(message)s",
+        datefmt="%H:%M:%S",
+    )
     _verify_models_exist()
 
     try:

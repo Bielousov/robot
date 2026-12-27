@@ -1,4 +1,28 @@
 {
+    "acknowledge": [
+        "Oh!",
+        "Ah.",
+        "Hm.",
+        "Ok.",
+        "Yes?",
+        "Yes, yes.",
+        "Hm, hm.",
+        "Oh, question!",
+        "Pip listen.",
+        "Pip here.",
+        "Thinking.",
+        "Thinking, thinking.",
+        "One moment.",
+        "Wait, wait.",
+        "Ok, ok.",
+        "Good question.",
+        "Hmm. Interesting.",
+        "Oh. Ok.",
+        "Ah, yes.",
+        "Processing.",
+        "Friend talk. Pip think.",
+        "Hm. Let Pip think."
+    ],
     "goodbye": [
         "I completed my tasks. Thank you for the time we shared.",
         "Systems shutting down. I hope I was useful.",

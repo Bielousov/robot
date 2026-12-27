@@ -1,9 +1,13 @@
 import os
 import queue
+import select
+import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import atexit
+import wave
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -39,6 +43,9 @@ class Voice:
         self._model_path = MODELS_PATH / f"{voice_model_name}.onnx"
         self._sample_rate = voice_sample_rate
         self._aplay = None
+        self._piper = None
+        self._piper_dir = None
+        self._warm_failures = 0
 
         # Utterances are queued here in call order; a single warm worker
         # plays them out strictly one at a time, in that order, while
@@ -64,6 +71,13 @@ class Voice:
 
         os.chmod(PIPER_BIN, 0o755)
 
+        # Start the warm Piper process now, so its voice model loads during
+        # startup rather than on the first thing the robot says.
+        try:
+            self._ensure_piper()
+        except Exception as e:
+            print(f"[Voice Warning]: Persistent Piper failed to start ({e}); using one-shot synthesis")
+
         # Safety net for abnormal exits; the normal shutdown path is
         # Robot.stop() (main.py), which calls wait_until_idle()/stop() in
         # coordination with Mind and the rest of the system. Voice must not
@@ -79,6 +93,8 @@ class Voice:
         Both queues are fed immediately (never blocking); the warm synthesis
         and playback workers pick utterances up in the order they were queued.
         """
+        if not text or not text.strip():
+            return
         utterance = _Utterance(text)
         self._playback_queue.put(utterance)
         self._synthesis_queue.put(utterance)
@@ -112,15 +128,21 @@ class Voice:
 
         started_at = time.perf_counter()
 
+        # Piper reads one utterance per line - flatten any newlines.
+        text = " ".join(utterance.text.split())
+
         try:
-            proc = subprocess.Popen(
-                [str(PIPER_BIN), "--model", str(self._model_path), "--output_raw"],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-            )
-            audio, _ = proc.communicate(input=f"{utterance.text.strip()}\n".encode("utf-8"))
-            utterance.audio = audio
+            if self._warm_failures >= self._MAX_WARM_FAILURES:
+                utterance.audio = self._synthesize_oneshot(text)
+            else:
+                try:
+                    utterance.audio = self._synthesize_warm(text)
+                    self._warm_failures = 0
+                except Exception as e:
+                    self._warm_failures += 1
+                    print(f"[Voice Warning]: Warm Piper failed ({e}), using one-shot synthesis")
+                    self._stop_piper()
+                    utterance.audio = self._synthesize_oneshot(text)
         except Exception as e:
             utterance.error = e
         finally:
@@ -133,6 +155,93 @@ class Voice:
             if self.__on_speak:
                 self.__on_speak(False)
             utterance.ready.set()
+
+    # First synthesis can include the model load if the warm process was
+    # (re)started just now, so allow plenty of time before giving up on it.
+    _WARM_SYNTH_TIMEOUT_S = 20
+    # After this many failures in a row, stop retrying the warm process
+    # and stick with one-shot synthesis, rather than paying the timeout
+    # on every utterance.
+    _MAX_WARM_FAILURES = 3
+
+    def _ensure_piper(self):
+        """Start (or restart) the long-lived Piper process.
+
+        Spawning Piper per utterance reloads the ONNX voice model every
+        time, which costs more than synthesizing a short clause. Instead one
+        process stays up in --output_dir mode: each stdin line becomes a WAV
+        file in that directory, and Piper prints the file's path on stdout
+        once it's written - which also tells us where one utterance ends.
+        """
+        if self._piper and self._piper.poll() is None:
+            return self._piper
+
+        if not self._piper_dir or not os.path.isdir(self._piper_dir):
+            # Prefer RAM-backed /dev/shm so the WAV round trip never touches the SD card.
+            base = "/dev/shm" if os.path.isdir("/dev/shm") else None
+            self._piper_dir = tempfile.mkdtemp(prefix="robot-piper-", dir=base)
+
+        self._piper = subprocess.Popen(
+            [str(PIPER_BIN), "--model", str(self._model_path), "--output_dir", self._piper_dir],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            bufsize=1,
+        )
+        return self._piper
+
+    def _synthesize_warm(self, text: str) -> bytes:
+        """Synthesize via the warm Piper process; returns raw PCM frames."""
+        proc = self._ensure_piper()
+        proc.stdin.write(text + "\n")
+        proc.stdin.flush()
+
+        ready, _, _ = select.select([proc.stdout], [], [], self._WARM_SYNTH_TIMEOUT_S)
+        if not ready:
+            raise TimeoutError(f"no output after {self._WARM_SYNTH_TIMEOUT_S}s")
+
+        wav_path = proc.stdout.readline().strip()
+        if not wav_path:
+            raise RuntimeError(f"Piper exited (code {proc.poll()})")
+
+        try:
+            with wave.open(wav_path, "rb") as wav:
+                return wav.readframes(wav.getnframes())
+        finally:
+            try:
+                os.remove(wav_path)
+            except OSError:
+                pass
+
+    def _synthesize_oneshot(self, text: str) -> bytes:
+        """Fallback: one Piper process for this utterance only (reloads the model)."""
+        proc = subprocess.Popen(
+            [str(PIPER_BIN), "--model", str(self._model_path), "--output_raw"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        audio, _ = proc.communicate(input=f"{text}\n".encode("utf-8"))
+        return audio
+
+    def _stop_piper(self):
+        proc = self._piper
+        self._piper = None
+        if not proc:
+            return
+        try:
+            proc.stdin.close()
+        except Exception:
+            pass
+        try:
+            proc.terminate()
+            proc.wait(timeout=2)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
 
     def _playback_worker(self):
         """Plays queued utterances strictly in order, one at a time.
@@ -203,3 +312,7 @@ class Voice:
                 pass
         self._synthesis_queue.put(None)
         self._playback_queue.put(None)
+        self._stop_piper()
+        if self._piper_dir:
+            shutil.rmtree(self._piper_dir, ignore_errors=True)
+            self._piper_dir = None

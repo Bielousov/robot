@@ -240,6 +240,11 @@ class Mind:
     # these, so consumers like Voice get whole clauses instead of single
     # tokens/words.
     _SENTENCE_BREAK_CHARS = set(".!?:;…")
+    # The very first chunk may also break at a comma, so Voice can start
+    # speaking a leading clause ("Hm, ...", "Yes, yes, ...") while the rest
+    # of the sentence is still generating. Later chunks keep whole sentences
+    # for more natural Piper prosody - by then playback hides the wait.
+    _FIRST_CLAUSE_BREAK_CHARS = _SENTENCE_BREAK_CHARS | {","}
 
     def _consume_stream(
         self,
@@ -260,6 +265,11 @@ class Mind:
 
         started_at = time.perf_counter()
         first_token_at = None
+        flushed_any = False
+
+        def find_break(text):
+            chars = self._SENTENCE_BREAK_CHARS if flushed_any else self._FIRST_CLAUSE_BREAK_CHARS
+            return next((i for i, ch in enumerate(text) if ch in chars), None)
 
         for chunk in response_stream:
             content = (chunk.get('message', {}) or {}).get('content', '')
@@ -273,18 +283,13 @@ class Mind:
             if done:
                 final_chunk = chunk
 
-            split_at = next(
-                (i for i, ch in enumerate(buffer) if ch in self._SENTENCE_BREAK_CHARS),
-                None,
-            )
+            split_at = find_break(buffer)
             while split_at is not None:
                 piece, buffer = buffer[:split_at + 1], buffer[split_at + 1:]
                 if callback:
                     callback(piece, None, False)
-                split_at = next(
-                    (i for i, ch in enumerate(buffer) if ch in self._SENTENCE_BREAK_CHARS),
-                    None,
-                )
+                flushed_any = True
+                split_at = find_break(buffer)
 
             if done and callback:
                 callback(buffer or None, None, True)

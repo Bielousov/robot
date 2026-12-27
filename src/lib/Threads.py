@@ -43,6 +43,10 @@ class Thread(threading.Thread):
         self.run_event = run_event
         self.args = args
         self.kwargs = kwargs
+        # Set by wake() to cut the current sleep short, so event-driven work
+        # (e.g. a wake word or a fresh LLM chunk) runs right away instead of
+        # waiting out the rest of the interval.
+        self._wake_event = threading.Event()
 
     def run(self):
         while self.run_event.is_set():
@@ -53,9 +57,15 @@ class Thread(threading.Thread):
             # Read interval under lock so it can be changed safely at runtime
             with self._lock:
                 interval = self.interval
-            # Sleep for the current interval; updating `self.interval` will take
-            # effect on the next loop iteration.
-            time.sleep(interval)
+            # Sleep for the current interval (or until wake()); updating
+            # `self.interval` will take effect on the next loop iteration.
+            if interval > 0:
+                self._wake_event.wait(interval)
+            self._wake_event.clear()
+
+    def wake(self):
+        """Run the next iteration now instead of after the current interval."""
+        self._wake_event.set()
 
     def set_interval(self, interval):
         """Change this thread's interval at runtime (thread-safe)."""
@@ -111,6 +121,8 @@ class Threads:
 
     def stop(self):
         self.run_event.clear()
+        for t in self.collection:
+            t.wake()
         for t in self.collection:
             t.join(timeout=1)
         self.collection.clear()

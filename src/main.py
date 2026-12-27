@@ -189,10 +189,21 @@ class Robot:
 
         self.eyes.render()
 
+    def kick_brain(self):
+        """Run a brain tick right away instead of waiting out the current
+        interval (up to 1s at BrainFrequencyDelta). Called on events that
+        change what the brain should do next - a wake word, a fresh LLM
+        chunk, or synthesis finishing - so each hop of the
+        Ears -> Mind -> Voice pipeline starts as soon as it can."""
+        if self.brain_thread is not None:
+            self.brain_thread.wake()
+
     def _on_speak(self, speaking: bool):
         """Callback for Voice to indicate when speaking is done."""
         self.state.is_speaking = speaking
         self.state.set_last_spoke()
+        if not speaking:
+            self.kick_brain()
 
     # Grace period after the speaker stops so Ears ignores any trailing
     # acoustic decay (room reverb, mic buffering lag) instead of picking it
@@ -255,6 +266,7 @@ class Robot:
             self.eyes.focus(0, 0)
             self.eyes.blink()
             self._acknowledge()
+            self.kick_brain()
 
     def _acknowledge(self):
         """Say a short in-character filler ("Oh!", "Hm.", "Yes, yes.") right

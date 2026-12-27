@@ -83,6 +83,11 @@ class IntentHandler:
             if done:
                 self.robot.state.is_thinking = False
 
+            # Hand each clause to Voice as soon as it arrives rather than on
+            # the next scheduled brain tick.
+            if result or done:
+                self.robot.kick_brain()
+
         processed_prompts = []
         for p in raw_prompts:
             if self.robot.prompts.has(p):

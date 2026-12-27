@@ -1,12 +1,10 @@
 import logging
-import random
 import sys
 import time
 from pathlib import Path
 
 import numpy as np
 
-from lib.Dictionary import Dictionary
 from lib.Ears import Ears
 from lib.Eyes import Eyes
 from lib.Mind import Mind
@@ -15,6 +13,7 @@ from lib.Threads import Threads
 from lib.Voice import Voice
 
 from config import Env, Name, Paths
+from conversation import Conversation
 from intents import IntentHandler
 from state import State
 
@@ -60,16 +59,14 @@ class Robot:
         self.threads = Threads()
         self.eyes_thread = self.threads.start(1 / Env.BrainFrequencyGamma, self._eyes_handler)
 
-        # 1. Load Brain model and Dictionary
+        # 1. Load Brain model
         self.manager = ModelManager(Paths)
         self.model, self.scaler = self.manager.load()
 
-        # Dictionaries
-        self.matches = Dictionary(Paths.Matches)
-        self.prompts = Dictionary(Paths.Prompts)
-        self.quick_responses = Dictionary(Paths.Responses)
-
         self.state = State()
+
+        # Turn-taking rules: prompts, follow-ups, acknowledgements, etc.
+        self.conversation = Conversation(self)
 
         # Tracks the robot's own speaker output so Ears can ignore audio
         # captured while (and briefly after) it's playing - otherwise the
@@ -104,6 +101,8 @@ class Robot:
             debug=Env.Debug,
             voice_model_name=Env.Voice,
             voice_sample_rate=Env.VoiceSampleRate,
+            noise_scale=Env.VoiceNoiseScale,
+            noise_w=Env.VoiceNoiseW,
             on_speak=self._on_speak, # Treat spoken text as eavesdrop input
             on_playback=self._on_playback,
         )
@@ -215,6 +214,7 @@ class Robot:
         self._voice_playing = playing
         if not playing:
             self._voice_muted_until = time.monotonic() + self._PLAYBACK_MUTE_TAIL_S
+            self.conversation.on_playback_finished(self._voice_muted_until)
 
     def _is_own_voice_playing(self) -> bool:
         """Passed to Ears as its `is_muted` gate - True while the robot's
@@ -234,52 +234,17 @@ class Robot:
         """
         self.state.is_listening = listening
         self.state.set_last_heard()
+        self.conversation.on_listen(listening)
         if self.state.dice(0.75):
             self.eyes.blink()
 
     def _on_hear_speach(self, text: str = ""):
-        """Callback for audio gating and recognized text handling.
-        
-        Called twice:
-        1. With no text: gate check before speech recognition
-        2. With text: after speech recognition to append to eavesdrop
-        """
-        if text:
-            phrase = text.strip().lower()
-            for key, value in self.matches.data.items():
-                matches = value if isinstance(value, list) else [value]
-                for match in matches:
-                    parts = [piece.strip().lower() for piece in str(match).split(',')]
-                    if any(part and part in phrase for part in parts):
-                        self.state.prompts.append(key)
-                        break
-
-            # Text recognized - append to eavesdrop history (auto-limited)
-            self.state.append_eavesdrop(text)
-            self.state.set_last_heard()
+        """Ears callback for every transcribed utterance."""
+        self.conversation.on_heard(text)
 
     def _on_wake_word(self, text: str):
-        """Callback triggered by the Ears class when the wake word is detected."""
-        if text:
-            logger.info("Wake word detected: %s", text)
-            self.state.prompts.append(text)
-            self.eyes.focus(0, 0)
-            self.eyes.blink()
-            self._acknowledge()
-            self.kick_brain()
-
-    def _acknowledge(self):
-        """Say a short in-character filler ("Oh!", "Hm.", "Yes, yes.") right
-        away, so the pause while the LLM processes the prompt feels natural.
-        Avoids repeating the previous pick back to back."""
-        options = self.quick_responses.data.get("acknowledge") or []
-        if not options:
-            return
-        last = getattr(self, "_last_ack", None)
-        choices = [o for o in options if o != last] or options
-        phrase = random.choice(choices)
-        self._last_ack = phrase
-        self.voice.say(phrase)
+        """Ears callback when the wake word is in the utterance."""
+        self.conversation.on_wake_word(text)
 
     def run(self):
         # Create brain and logic threads and keep references so we can change

@@ -35,6 +35,8 @@ class Voice:
             self,
             voice_model_name="en_US-danny-low.onnx",
             voice_sample_rate=16000,
+            noise_scale: Optional[float] = None,
+            noise_w: Optional[float] = None,
             on_speak: Optional[Callable[[bool], None]] = None,
             on_playback: Optional[Callable[[bool], None]] = None,
             debug: bool = False,
@@ -42,6 +44,15 @@ class Voice:
         self._debug = debug
         self._model_path = MODELS_PATH / f"{voice_model_name}.onnx"
         self._sample_rate = voice_sample_rate
+
+        # Extra Piper synthesis flags shared by the warm and one-shot
+        # processes. Unset values are left out, so Piper falls back to the
+        # defaults in the voice's .onnx.json.
+        self._piper_args = ["--model", str(self._model_path)]
+        if noise_scale is not None:
+            self._piper_args += ["--noise_scale", str(noise_scale)]
+        if noise_w is not None:
+            self._piper_args += ["--noise_w", str(noise_w)]
         self._aplay = None
         self._piper = None
         self._piper_dir = None
@@ -182,7 +193,7 @@ class Voice:
             self._piper_dir = tempfile.mkdtemp(prefix="robot-piper-", dir=base)
 
         self._piper = subprocess.Popen(
-            [str(PIPER_BIN), "--model", str(self._model_path), "--output_dir", self._piper_dir],
+            [str(PIPER_BIN), *self._piper_args, "--output_dir", self._piper_dir],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -217,7 +228,7 @@ class Voice:
     def _synthesize_oneshot(self, text: str) -> bytes:
         """Fallback: one Piper process for this utterance only (reloads the model)."""
         proc = subprocess.Popen(
-            [str(PIPER_BIN), "--model", str(self._model_path), "--output_raw"],
+            [str(PIPER_BIN), *self._piper_args, "--output_raw"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
